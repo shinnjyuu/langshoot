@@ -1,0 +1,9 @@
+**/node_modules
+.git
+.cache
+scripts
+brand
+**/*.exe
+.env
+web/.test-build
+server/webdist

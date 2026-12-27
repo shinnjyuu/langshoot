@@ -1,0 +1,9 @@
+.cache/
+__pycache__/
+.env
+node_modules/
+web/.test-build/
+server/webdist/*
+!server/webdist/.gitkeep
+server/server
+*.exe

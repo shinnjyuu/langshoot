@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag (v1.2.3)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Validate release tag
+        shell: bash
+        run: |
+          number='(0|[1-9][0-9]*)'
+          identifier="($number|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
+          semver="^v$number[.]$number[.]$number(-$identifier([.]$identifier)*)?([+][0-9a-zA-Z-]+([.][0-9a-zA-Z-]+)*)?$"
+          [[ "$TAG" =~ $semver ]] || { echo "Expected a v-prefixed semantic version"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Test and cross-compile
+        working-directory: server
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go test -v ./...
+          mkdir -p ../dist
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" go build -trimpath -ldflags="-s -w -X main.Version=${TAG#v}" -o "../dist/langshoot-$TAG-linux-$arch" ./
+          done
+          cd ../dist
+          sha256sum langshoot-* > SHA256SUMS
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "${TAG%%+*}" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/* --verify-tag --title "Langshoot $TAG" --generate-notes "${flags[@]}"
